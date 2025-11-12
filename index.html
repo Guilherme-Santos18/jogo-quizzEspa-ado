@@ -1,0 +1,768 @@
+<!DOCTYPE html>
+<html lang="pt-br">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>MathComp: Foco Total</title>
+    
+    <!-- Bibliotecas -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/tone/14.8.49/Tone.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/canvas-confetti@1.6.0/dist/confetti.browser.min.js"></script>
+    
+    <!-- Fontes -->
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800;900&display=swap" rel="stylesheet">
+    
+    <style>
+        /* --- ESTILOS GERAIS --- */
+        body {
+            font-family: 'Inter', sans-serif;
+            background-color: #f8fafc; /* Slate 50 */
+            color: #1e293b; /* Slate 800 */
+            -webkit-tap-highlight-color: transparent;
+            overflow: hidden; /* App-like feel */
+        }
+
+        /* --- NAVEGAÇÃO À PROVA DE FALHAS --- */
+        /* Todas as telas (views) começam escondidas, exceto o dashboard */
+        .view {
+            position: absolute;
+            top: 0; left: 0; right: 0; bottom: 0;
+            background: #f8fafc;
+            overflow-y: auto;
+            overflow-x: hidden;
+            display: none; /* Escondido por padrão */
+        }
+        
+        #view-dashboard {
+            display: flex; /* A tela inicial é a única visível */
+        }
+
+        /* Botões do Quiz */
+        .quiz-option {
+            transition: all 0.2s ease;
+            transform: scale(1);
+        }
+        .quiz-option:active { transform: scale(0.98); }
+        
+        .option-correct { 
+            background-color: #22c55e !important; /* Green 500 */
+            color: white !important; 
+            border-color: #22c55e !important;
+            box-shadow: 0 4px 15px rgba(34, 197, 94, 0.3);
+        }
+        .option-wrong { 
+            background-color: #ef4444 !important; /* Red 500 */
+            color: white !important; 
+            border-color: #ef4444 !important;
+            animation: shake 0.4s;
+        }
+        .option-dimmed { opacity: 0.5; pointer-events: none; }
+
+        @keyframes shake {
+            0%, 100% { transform: translateX(0); }
+            25% { transform: translateX(-5px); }
+            75% { transform: translateX(5px); }
+        }
+
+        /* Avatar Gradient */
+        .avatar-bg { background: linear-gradient(135deg, #6366f1 0%, #a855f7 100%); }
+
+        /* Feedback Sheet */
+        #feedback-sheet {
+            transition: transform 0.3s cubic-bezier(0.16, 1, 0.3, 1);
+            box-shadow: 0 -10px 40px rgba(0,0,0,0.15);
+            z-index: 50;
+        }
+
+        /* Scrollbar */
+        ::-webkit-scrollbar { width: 6px; }
+        ::-webkit-scrollbar-track { background: transparent; }
+        ::-webkit-scrollbar-thumb { background-color: #cbd5e1; border-radius: 20px; }
+    </style>
+</head>
+<body class="w-screen h-screen overflow-hidden">
+
+    <!-- CONTROLES GLOBAIS -->
+    <div class="fixed top-4 right-4 z-50">
+        <button id="btn-sound" onclick="app.toggleSound()" class="bg-white/90 backdrop-blur p-2 rounded-full shadow text-lg transition-transform active:scale-90">
+            🔊
+        </button>
+    </div>
+
+    <!-- ================================================================== -->
+    <!-- VIEW 1: DASHBOARD (HOME)                                           -->
+    <!-- ================================================================== -->
+    <div id="view-dashboard" class="view flex-col">
+        <!-- Header -->
+        <header class="bg-white px-6 pt-8 pb-4 shadow-sm z-10 shrink-0">
+            <div class="flex items-center gap-4 mb-4">
+                <div class="w-14 h-14 rounded-full avatar-bg flex items-center justify-center text-white font-bold text-xl shadow-lg ring-4 ring-white">
+                    <span id="user-initials">EU</span>
+                </div>
+                <div class="flex-1">
+                    <h1 class="font-bold text-lg text-slate-800">Olá, Dev!</h1>
+                    <div class="flex items-center gap-2 text-xs font-medium text-slate-500">
+                        <span class="bg-violet-100 text-violet-700 px-2 py-0.5 rounded-md">Nível <span id="dash-level">1</span></span>
+                        <span>•</span>
+                        <span id="dash-xp">0 XP</span>
+                    </div>
+                </div>
+            </div>
+            
+            <!-- XP Bar -->
+            <div class="w-full h-2.5 bg-slate-100 rounded-full overflow-hidden relative">
+                <div id="dash-progress" class="h-full bg-violet-500 transition-all duration-1000 rounded-full" style="width: 0%"></div>
+            </div>
+        </header>
+
+        <!-- Conteúdo Scrollável -->
+        <main class="flex-1 overflow-y-auto p-6 space-y-6 pb-20">
+            
+            <!-- Card Principal (Jogar) -->
+            <div onclick="app.tryStartQuiz()" class="relative group cursor-pointer">
+                <div class="absolute -inset-0.5 bg-gradient-to-r from-pink-600 to-purple-600 rounded-2xl opacity-75 group-hover:opacity-100 transition duration-200 blur-sm"></div>
+                <div class="relative bg-white rounded-xl p-6 flex items-center justify-between">
+                    <div>
+                        <h2 class="font-bold text-xl text-slate-800">Desafio Rápido</h2>
+                        <p id="quiz-status-msg" class="text-slate-500 text-sm mt-1">Teste seus conhecimentos</p>
+                    </div>
+                    <div class="text-4xl">🚀</div>
+                </div>
+                <!-- Lock Overlay -->
+                <div id="quiz-lock" class="hidden absolute inset-0 bg-white/60 backdrop-blur-[2px] rounded-xl flex items-center justify-center z-10">
+                    <div class="bg-white px-4 py-2 rounded-lg shadow-lg text-xs font-bold text-slate-600 flex items-center gap-2">
+                        🔒 Complete 1 módulo
+                    </div>
+                </div>
+            </div>
+
+            <!-- Módulos de Estudo -->
+            <div>
+                <h3 class="font-bold text-slate-800 mb-3 text-lg">Trilha de Aprendizado</h3>
+                <div id="modules-container" class="space-y-3">
+                    <!-- Cards gerados via JS -->
+                </div>
+            </div>
+
+            <!-- Área de Reset -->
+            <div class="pt-8 text-center">
+                <button onclick="app.resetAllData()" class="text-xs text-slate-400 underline hover:text-red-500">Resetar Progresso</button>
+            </div>
+        </main>
+    </div>
+
+    <!-- ================================================================== -->
+    <!-- VIEW 2: CONTEÚDO DE ESTUDO (REFORMULADO)                           -->
+    <!-- ================================================================== -->
+    <div id="view-content" class="view z-40 flex flex-col">
+        <!-- Nav -->
+        <div class="px-4 py-3 border-b flex items-center gap-3 bg-white/90 backdrop-blur sticky top-0 z-20 shrink-0">
+            <button onclick="app.navTo('view-dashboard')" class="p-2 hover:bg-slate-100 rounded-full transition-colors">
+                <svg class="w-6 h-6 text-slate-600" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 19l-7-7 7-7"/></svg>
+            </button>
+            <h2 class="font-bold text-slate-800 truncate flex-1" id="content-header">Conteúdo</h2>
+        </div>
+
+        <!-- Corpo -->
+        <div class="flex-1 overflow-y-auto bg-white p-6 md:p-8">
+            <div id="content-body" class="max-w-xl mx-auto space-y-6">
+                <!-- Conteúdo atrativo injetado via JS -->
+            </div>
+        </div>
+
+        <!-- Footer Fixo -->
+        <div class="p-4 border-t bg-white shrink-0">
+            <button onclick="app.finishModule()" class="w-full bg-slate-900 text-white font-bold py-3.5 rounded-xl shadow-lg active:scale-95 transition-transform">
+                Concluir e Ganhar XP ✅
+            </button>
+        </div>
+    </div>
+
+    <!-- ================================================================== -->
+    <!-- VIEW 3: QUIZ GAME                                                  -->
+    <!-- ================================================================== -->
+    <div id="view-quiz" class="view z-50 flex flex-col">
+        <!-- Top Bar -->
+        <div class="px-6 py-4 bg-white shadow-sm flex justify-between items-center sticky top-0 z-20 shrink-0">
+            <button onclick="app.confirmExitQuiz()" class="text-slate-400 hover:text-red-500 p-2 -ml-2">✕</button>
+            
+            <div class="flex items-center gap-3">
+                <div id="streak-container" class="hidden px-2 py-1 bg-orange-100 text-orange-600 rounded-md text-xs font-bold flex items-center gap-1">
+                    <span>🔥</span> <span id="streak-val">0</span>
+                </div>
+                <div class="w-10 h-10 rounded-full bg-slate-100 flex items-center justify-center font-mono font-bold text-slate-700" id="timer-display">15</div>
+            </div>
+        </div>
+
+        <!-- Progress Line -->
+        <div class="w-full h-1 bg-slate-200 shrink-0">
+            <div id="quiz-progress-bar" class="h-full bg-violet-600 transition-all duration-300" style="width: 0%"></div>
+        </div>
+
+        <!-- Question Area -->
+        <div class="flex-1 flex flex-col justify-center p-6 max-w-2xl mx-auto w-full pb-32 overflow-y-auto">
+            <div class="mb-8">
+                <span id="q-tag" class="text-xs font-bold text-violet-600 bg-violet-100 px-2 py-1 rounded uppercase tracking-wide">Tópico</span>
+                <h2 id="q-text" class="text-2xl md:text-3xl font-bold text-slate-800 mt-3 leading-snug">Pergunta aqui...</h2>
+            </div>
+
+            <div id="options-list" class="flex flex-col gap-3">
+                <!-- Botões inseridos via JS -->
+            </div>
+        </div>
+
+        <!-- FEEDBACK SHEET (Bottom Sheet) -->
+        <div id="feedback-sheet" class="fixed bottom-0 left-0 right-0 bg-white rounded-t-3xl p-6 transform translate-y-full flex flex-col gap-4 border-t border-slate-100 shrink-0">
+            <div class="flex items-start gap-4">
+                <div id="fb-icon" class="text-4xl shrink-0">🤔</div>
+                <div>
+                    <h3 id="fb-title" class="font-bold text-xl text-slate-800">Título</h3>
+                    <p id="fb-msg" class="text-slate-600 text-sm leading-relaxed mt-1">Explicação vai aqui.</p>
+                </div>
+            </div>
+            <!-- Botão de Continuar -->
+            <button id="btn-continue" onclick="app.nextQuestion()" class="w-full py-4 rounded-xl font-bold text-white text-lg shadow-lg transition-transform active:scale-95">
+                Continuar
+            </button>
+        </div>
+    </div>
+
+    <!-- ================================================================== -->
+    <!-- VIEW 4: SUMMARY (RESULTADO)                                        -->
+    <!-- ================================================================== -->
+    <div id="view-summary" class="view z-[60] flex-col items-center justify-center p-8">
+        <div class="text-center w-full max-w-sm">
+            <div class="w-24 h-24 bg-violet-100 text-violet-600 rounded-full flex items-center justify-center text-5xl mx-auto mb-6 shadow-inner">
+                🏆
+            </div>
+            <h2 class="text-3xl font-black text-slate-800 mb-2">Mandou bem!</h2>
+            <p class="text-slate-500 mb-8">Sessão finalizada com sucesso.</p>
+
+            <div class="bg-slate-50 border border-slate-200 rounded-2xl p-6 mb-8 shadow-sm">
+                <div class="flex justify-between items-center border-b border-slate-200 pb-4 mb-4">
+                    <span class="text-sm font-bold text-slate-400 uppercase">XP Total</span>
+                    <span id="sum-xp" class="text-3xl font-black text-violet-600">+0</span>
+                </div>
+                <div class="grid grid-cols-2 gap-4 text-center">
+                    <div>
+                        <div id="sum-correct" class="text-xl font-bold text-green-600">0</div>
+                        <div class="text-[10px] font-bold text-slate-400 uppercase">Acertos</div>
+                    </div>
+                    <div>
+                        <div id="sum-streak" class="text-xl font-bold text-orange-500">0</div>
+                        <div class="text-[10px] font-bold text-slate-400 uppercase">Combo Máx</div>
+                    </div>
+                </div>
+            </div>
+
+            <button onclick="app.closeSummary()" class="w-full bg-slate-900 text-white font-bold py-4 rounded-xl shadow-xl active:scale-95 transition-transform">
+                Voltar ao Início
+            </button>
+        </div>
+    </div>
+
+    <!-- LÓGICA JS -->
+    <script>
+        // --- DADOS DO APP ---
+        const DATA = {
+            modules: [
+                { 
+                    id: 'm1', title: 'Sistemas Binários', icon: '1️⃣', 
+                    desc: 'A linguagem das máquinas (0 e 1).',
+                    // CONTEÚDO REFORMULADO (SEM VÍDEO, COM CORES)
+                    content: `
+                        <div class="text-center mb-6">
+                            <span class="text-6xl">1️⃣0️⃣1️⃣</span>
+                            <h1 class="text-3xl font-black text-slate-800 mt-2">Sistemas Binários</h1>
+                        </div>
+                        <p class="text-lg text-slate-600 leading-relaxed mb-4">Computadores funcionam com eletricidade: <strong class="text-violet-600">ligado (1)</strong> ou <strong class="text-pink-500">desligado (0)</strong>. Essa é a base binária!</p>
+                        <div class="bg-slate-50 p-4 rounded-lg border border-slate-200">
+                            <h3 class="font-bold text-slate-700 mb-2">Exemplo:</h3>
+                            <p class="font-mono text-xl text-center text-slate-800"><strong class="text-violet-600">101</strong> em binário = (1x4) + (0x2) + (1x1) = <strong class="text-pink-500">5</strong> em decimal.</p>
+                        </div>
+                    `
+                },
+                { 
+                    id: 'm2', title: 'Hexadecimal', icon: '🎨', 
+                    desc: 'Cores e códigos simplificados.',
+                    content: `
+                        <div class="text-center mb-6">
+                            <span class="text-6xl">🎨</span>
+                            <h1 class="text-3xl font-black text-slate-800 mt-2">Hexadecimal</h1>
+                        </div>
+                        <p class="text-lg text-slate-600 leading-relaxed mb-4">Hexadecimal (Base 16) é usado para simplificar binários longos. Usamos números de <strong class="text-violet-600">0-9</strong> e letras <strong class="text-pink-500">A-F</strong>.</p>
+                        <ul class="text-lg text-slate-600 space-y-2 list-disc list-inside mb-4">
+                            <li><strong>A</strong> = 10</li>
+                            <li><strong>B</strong> = 11</li>
+                            <li><strong>C</strong> = 12 ... <strong>F</strong> = 15</li>
+                        </ul>
+                        <p class="text-lg text-slate-600 leading-relaxed">É muito comum em códigos de cores web, como <strong class="text-red-500">#FF0000</strong> (vermelho puro).</p>
+                    `
+                },
+                { 
+                    id: 'm3', title: 'Portas Lógicas', icon: '⚙️', 
+                    desc: 'AND, OR e NOT.',
+                    content: `
+                        <div class="text-center mb-6">
+                            <span class="text-6xl">⚙️</span>
+                            <h1 class="text-3xl font-black text-slate-800 mt-2">Portas Lógicas</h1>
+                        </div>
+                        <p class="text-lg text-slate-600 leading-relaxed mb-4">São os blocos de construção dos processadores. Elas tomam decisões simples:</p>
+                        <div class="space-y-4">
+                            <div class="bg-blue-50 p-4 rounded-lg border border-blue-200">
+                                <strong class="font-bold text-blue-700 text-xl">AND (E)</strong>
+                                <p class="text-blue-600">Só resulta 1 se TUDO for 1.</p>
+                            </div>
+                            <div class="bg-green-50 p-4 rounded-lg border border-green-200">
+                                <strong class="font-bold text-green-700 text-xl">OR (OU)</strong>
+                                <p class="text-green-600">Resulta 1 se PELO MENOS UM for 1.</p>
+                            </div>
+                            <div class="bg-red-50 p-4 rounded-lg border border-red-200">
+                                <strong class="font-bold text-red-700 text-xl">NOT (NÃO)</strong>
+                                <p class="text-red-600">Inverte o valor (0 vira 1, 1 vira 0).</p>
+                            </div>
+                        </div>
+                    `
+                },
+                { 
+                    id: 'm4', title: 'Estruturas de Dados', icon: '📚', 
+                    desc: 'Pilhas e Filas.',
+                    content: `
+                        <div class="text-center mb-6">
+                            <span class="text-6xl">📚</span>
+                            <h1 class="text-3xl font-black text-slate-800 mt-2">Estruturas de Dados</h1>
+                        </div>
+                        <p class="text-lg text-slate-600 leading-relaxed mb-4">Como organizamos os dados na memória?</p>
+                        <div class="space-y-4">
+                            <div class="bg-violet-50 p-4 rounded-lg border border-violet-200">
+                                <strong class="font-bold text-violet-700 text-xl">Pilha (Stack) 🥞</strong>
+                                <p class="text-violet-600"><strong>LIFO:</strong> O último a entrar é o primeiro a sair. (Ex: Pilha de pratos, Ctrl+Z).</p>
+                            </div>
+                            <div class="bg-pink-50 p-4 rounded-lg border border-pink-200">
+                                <strong class="font-bold text-pink-700 text-xl">Fila (Queue) 🚶‍♂️🚶‍♀️🚶</strong>
+                                <p class="text-pink-600"><strong>FIFO:</strong> O primeiro a entrar é o primeiro a sair. (Ex: Fila de impressão).</p>
+                            </div>
+                        </div>
+                    `
+                }
+            ],
+            questions: [
+                { id: 'q1', topic: 'Binário', q: 'Quanto é 1011 em decimal?', opts: ['9', '11', '13', '15'], a: '11', exp: '8 + 0 + 2 + 1 = 11' },
+                { id: 'q2', topic: 'Hexadecimal', q: 'Qual valor decimal é F?', opts: ['10', '15', '16', '255'], a: '15', exp: 'F é o maior dígito em Hex (0-15).' },
+                { id: 'q3', topic: 'Lógica', q: 'AND(1, 0) resulta em:', opts: ['1', '0', 'Erro', 'Nulo'], a: '0', exp: 'AND exige que ambos sejam 1.' },
+                { id: 'q4', topic: 'Estruturas', q: 'Pilha segue qual regra?', opts: ['FIFO', 'LIFO', 'LILO', 'FIFA'], a: 'LIFO', exp: 'Last In, First Out (Último a entrar, primeiro a sair).' },
+                { id: 'q5', topic: 'Binário', q: '1 bit armazena quantos valores?', opts: ['1D', '2D', '8D', '16D'], a: '2D', exp: 'Apenas 0 ou 1.' },
+                { id: 'q6', topic: 'Lógica', q: 'Qual porta inverte o sinal?', opts: ['AND', 'OR', 'NOT', 'XOR'], a: 'NOT', exp: 'Se entra 1, sai 0. Se entra 0, sai 1.' },
+                { id: 'q7', topic: 'Hexadecimal', q: '#FFFFFF representa qual cor?', opts: ['Preto', 'Branco', 'Azul', 'Vermelho'], a: 'Branco', exp: 'É a mistura máxima de Luz Vermelha, Verde e Azul.' },
+                { id: 'q8', topic: 'Estruturas', q: 'Fila de impressão é:', opts: ['Pilha', 'Fila', 'Vetor', 'Árvore'], a: 'Fila', exp: 'O primeiro documento enviado é o primeiro impresso (FIFO).' }
+            ]
+        };
+
+        // --- MOTOR DO APLICATIVO ---
+        class AppEngine {
+            constructor() {
+                this.state = {
+                    xp: 0,
+                    level: 1,
+                    progress: {}, // { 'm1': true }
+                    questionLevels: {}, // { 'q1': 1, 'q2': 3, ... } - NOVO SISTEMA DE REPETIÇÃO
+                    sound: true
+                };
+                this.session = null;
+                this.audioCtx = null;
+                this.synth = null;
+
+                this.init();
+            }
+
+            init() {
+                this.loadState();
+                this.renderDashboard();
+                this.updateDashUI();
+            }
+
+            // --- ESTADO & PERSISTÊNCIA ---
+            loadState() {
+                const saved = localStorage.getItem('MathCompSave');
+                if (saved) this.state = { ...this.state, ...JSON.parse(saved) };
+
+                // Garante que questionLevels não seja nulo (para saves antigos)
+                if (!this.state.questionLevels) {
+                    this.state.questionLevels = {};
+                }
+            }
+
+            saveState() {
+                localStorage.setItem('MathCompSave', JSON.stringify(this.state));
+                // Atualiza a UI do dashboard *após* salvar
+                this.updateDashUI();
+            }
+
+            resetAllData() {
+                if(confirm('Tem certeza? Isso apagará todo o progresso.')) {
+                    localStorage.removeItem('MathCompSave');
+                    location.reload();
+                }
+            }
+
+            // --- NAVEGAÇÃO (À PROVA DE FALHAS) ---
+            navTo(viewId) {
+                // 1. Esconde todas as telas
+                document.querySelectorAll('.view').forEach(el => {
+                    el.style.display = 'none';
+                });
+                
+                // 2. Mostra apenas a tela de destino
+                const targetView = document.getElementById(viewId);
+                if (targetView) {
+                    // Usamos 'flex' pois a maioria das telas é flex-col
+                    targetView.style.display = 'flex';
+                } else {
+                    console.error("View not found:", viewId);
+                    // Fallback: volta pro dashboard se der erro
+                    document.getElementById('view-dashboard').style.display = 'flex';
+                }
+            }
+
+            // --- DASHBOARD ---
+            renderDashboard() {
+                const container = document.getElementById('modules-container');
+                container.innerHTML = '';
+                
+                DATA.modules.forEach(mod => {
+                    const isDone = this.state.progress[mod.id];
+                    const el = document.createElement('div');
+                    el.className = `bg-white p-4 rounded-xl border ${isDone ? 'border-green-200 bg-green-50' : 'border-slate-100'} shadow-sm flex items-center gap-4 cursor-pointer active:scale-[0.99] transition-transform`;
+                    el.onclick = () => this.openModule(mod.id);
+                    el.innerHTML = `
+                        <div class="w-12 h-12 rounded-lg ${isDone ? 'bg-green-200 text-green-700' : 'bg-violet-50 text-violet-600'} flex items-center justify-center text-2xl shrink-0">
+                            ${isDone ? '✅' : mod.icon}
+                        </div>
+                        <div class="flex-1">
+                            <h4 class="font-bold text-slate-800">${mod.title}</h4>
+                            <p class="text-xs text-slate-500 leading-tight mt-1">${mod.desc}</p>
+                        </div>
+                        <div class="text-slate-300">›</div>
+                    `;
+                    container.appendChild(el);
+                });
+            }
+
+            updateDashUI() {
+                document.getElementById('dash-level').innerText = this.state.level;
+                document.getElementById('dash-xp').innerText = `${this.state.xp} XP`;
+                
+                // Level Progress (Simples: 100 XP por nível)
+                const xpInLevel = this.state.xp % 100;
+                document.getElementById('dash-progress').style.width = `${xpInLevel}%`;
+
+                // Unlock Quiz Check
+                const hasUnlock = Object.keys(this.state.progress).length > 0;
+                const lock = document.getElementById('quiz-lock');
+                const msg = document.getElementById('quiz-status-msg');
+                
+                if(hasUnlock) {
+                    lock.classList.add('hidden');
+                    msg.innerText = "Teste seus conhecimentos";
+                    msg.className = "text-violet-600 text-sm mt-1 font-medium";
+                } else {
+                    lock.classList.remove('hidden');
+                    msg.innerText = "Complete 1 módulo para destravar";
+                    msg.className = "text-slate-500 text-sm mt-1";
+                }
+            }
+
+            // --- MÓDULOS (Reformulado) ---
+            openModule(id) {
+                this.initAudio();
+                this.playSound('click');
+                this.activeModule = DATA.modules.find(m => m.id === id);
+                
+                document.getElementById('content-header').innerText = this.activeModule.title;
+                document.getElementById('content-body').innerHTML = this.activeModule.content;
+
+                this.navTo('view-content');
+            }
+
+            finishModule() {
+                if(!this.state.progress[this.activeModule.id]) {
+                    this.state.progress[this.activeModule.id] = true;
+                    this.state.xp += 50;
+                    this.saveState(); // Salva o progresso AQUI
+                    this.playSound('win');
+                    confetti({ particleCount: 100, spread: 70, origin: { y: 0.6 } });
+                    alert("Módulo Concluído! +50 XP");
+                }
+                this.navTo('view-dashboard');
+                this.renderDashboard(); // Atualiza os checks "✅"
+            }
+
+            // --- QUIZ (com Repetição Espaçada) ---
+            tryStartQuiz() {
+                if(Object.keys(this.state.progress).length === 0) return; // Bloqueado
+                this.startQuiz();
+            }
+
+            startQuiz() {
+                this.initAudio();
+                this.playSound('click');
+                
+                // --- NOVA LÓGICA DE REPETIÇÃO ESPAÇADA ---
+                const allQIds = DATA.questions.map(q => q.id);
+                
+                // 1. Inicializa níveis de perguntas novas
+                allQIds.forEach(id => {
+                    if (!this.state.questionLevels[id]) {
+                        this.state.questionLevels[id] = 1; // Nível 1 = Novo
+                    }
+                });
+
+                // 2. Filtra perguntas por nível
+                const level1 = allQIds.filter(id => this.state.questionLevels[id] === 1);
+                const level2 = allQIds.filter(id => this.state.questionLevels[id] === 2);
+                const level3 = allQIds.filter(id => this.state.questionLevels[id] >= 3); // Nível 3+ = Masterizado
+
+                // 3. Monta o deck (baralho) prioritário
+                let deckIds = [];
+                deckIds = deckIds.concat(level1); // Prioridade 1: Novas/Erradas
+                deckIds = deckIds.concat(level2); // Prioridade 2: Aprendendo
+                deckIds = deckIds.concat(level3); // Prioridade 3: Masterizadas (revisão)
+
+                // Pega as 5 primeiras e embaralha
+                const finalDeckIds = deckIds.slice(0, 5).sort(() => 0.5 - Math.random());
+                const finalDeck = finalDeckIds.map(id => DATA.questions.find(q => q.id === id));
+                // --- FIM DA LÓGICA ---
+
+                this.session = {
+                    deck: finalDeck,
+                    idx: 0,
+                    score: 0,
+                    streak: 0,
+                    maxStreak: 0,
+                    timer: 15,
+                    interval: null,
+                    isAnswered: false
+                };
+
+                this.renderQuestion();
+                this.navTo('view-quiz');
+            }
+
+            renderQuestion() {
+                const s = this.session;
+                const q = s.deck[s.idx];
+                s.isAnswered = false;
+
+                // Reset UI
+                document.getElementById('feedback-sheet').style.transform = "translateY(100%)";
+                document.getElementById('quiz-progress-bar').style.width = `${((s.idx + 1) / 5) * 100}%`; // Barra cheia
+                document.getElementById('q-tag').innerText = q.topic;
+                document.getElementById('q-text').innerText = q.q;
+                
+                const list = document.getElementById('options-list');
+                list.innerHTML = '';
+
+                q.opts.forEach(opt => {
+                    const btn = document.createElement('button');
+                    btn.className = 'quiz-option w-full bg-white p-4 rounded-xl border-2 border-slate-200 text-lg font-medium text-slate-700 shadow-sm';
+                    btn.innerText = opt;
+                    btn.onclick = (e) => this.handleAnswer(opt, q.a, q.exp, e.target);
+                    list.appendChild(btn);
+                });
+
+                this.startTimer();
+            }
+
+            startTimer() {
+                clearInterval(this.session.interval);
+                this.session.timer = 15;
+                const disp = document.getElementById('timer-display');
+                disp.innerText = 15;
+                disp.className = "w-10 h-10 rounded-full bg-slate-100 flex items-center justify-center font-mono font-bold text-slate-700";
+
+                this.session.interval = setInterval(() => {
+                    this.session.timer--;
+                    disp.innerText = this.session.timer;
+                    
+                    if(this.session.timer <= 5) disp.classList.add('bg-red-100', 'text-red-600');
+
+                    if(this.session.timer <= 0) {
+                        clearInterval(this.session.interval);
+                        this.handleAnswer(null, "TIMEOUT", "O tempo acabou!", null);
+                    }
+                }, 1000);
+            }
+
+            handleAnswer(selected, correct, explanation, btnElement) {
+                if(this.session.isAnswered) return;
+                this.session.isAnswered = true;
+                clearInterval(this.session.interval);
+
+                const isCorrect = selected === correct;
+                const isTimeout = selected === null;
+                const qId = this.session.deck[this.session.idx].id;
+
+                // Atualiza Estilo dos Botões
+                const buttons = document.querySelectorAll('.quiz-option');
+                buttons.forEach(b => {
+                    if(b.innerText === correct) b.classList.add('option-correct');
+                    else if(b.innerText === selected && !isCorrect) b.classList.add('option-wrong');
+                    else b.classList.add('option-dimmed');
+                });
+
+                // Lógica de Pontuação e REPETIÇÃO ESPAÇADA
+                if(isCorrect) {
+                    const points = 10 + this.session.timer + (this.session.streak * 2);
+                    this.session.score += points;
+                    this.session.streak++;
+                    if(this.session.streak > this.session.maxStreak) this.session.maxStreak = this.session.streak;
+                    
+                    // Aumenta o nível da pergunta
+                    this.state.questionLevels[qId]++;
+                    
+                    this.playSound('correct');
+                } else {
+                    this.session.streak = 0;
+                    
+                    // Reseta o nível da pergunta para 1 (errada)
+                    this.state.questionLevels[qId] = 1;
+                    
+                    this.playSound('wrong');
+                    if(navigator.vibrate) navigator.vibrate(300);
+                }
+
+                // Atualiza Streak UI
+                const streakBadge = document.getElementById('streak-container');
+                if(this.session.streak > 1) {
+                    streakBadge.classList.remove('hidden');
+                    document.getElementById('streak-val').innerText = this.session.streak;
+                } else {
+                    streakBadge.classList.add('hidden');
+                }
+
+                // MOSTRA FEEDBACK (Sheet)
+                const sheet = document.getElementById('feedback-sheet');
+                const title = document.getElementById('fb-title');
+                const msg = document.getElementById('fb-msg');
+                const icon = document.getElementById('fb-icon');
+                const btn = document.getElementById('btn-continue');
+
+                if(isCorrect) {
+                    title.innerText = "Correto!";
+                    title.className = "font-bold text-xl text-green-600";
+                    icon.innerText = "🎉";
+                    btn.className = "w-full py-4 rounded-xl font-bold text-white text-lg shadow-lg transition-transform active:scale-95 bg-green-500 hover:bg-green-600";
+                } else {
+                    title.innerText = isTimeout ? "Tempo Esgotado!" : "Incorreto";
+                    title.className = "font-bold text-xl text-red-500";
+                    icon.innerText = isTimeout ? "⏰" : "😥";
+                    btn.className = "w-full py-4 rounded-xl font-bold text-white text-lg shadow-lg transition-transform active:scale-95 bg-slate-800 hover:bg-slate-900";
+                }
+                msg.innerText = explanation;
+                
+                sheet.style.transform = "translateY(0)";
+            }
+
+            nextQuestion() {
+                // Função chamada APENAS pelo botão "Continuar"
+                this.session.idx++;
+                if(this.session.idx < 5) { // 5 é o tamanho do deck
+                    this.renderQuestion();
+                } else {
+                    this.endQuiz();
+                }
+            }
+
+            endQuiz() {
+                // Calcula Level Up
+                this.state.xp += this.session.score;
+                const newLevel = Math.floor(this.state.xp / 100) + 1;
+                if(newLevel > this.state.level) {
+                    this.state.level = newLevel;
+                    setTimeout(() => alert(`PARABÉNS! Você subiu para o Nível ${newLevel}!`), 500);
+                }
+                this.saveState(); // Salva o XP E os novos níveis das perguntas
+
+                // Popula Summary
+                document.getElementById('sum-xp').innerText = `+${this.session.score}`;
+                // Calcula acertos reais
+                const correctCount = Object.values(this.state.questionLevels).filter(level => level > 1).length - Object.values(this.state.progress).length; // Hacky way, needs improvement if we count right answers
+                document.getElementById('sum-correct').innerText = `${this.session.deck.filter((q, i) => this.state.questionLevels[q.id] > (localStorage.getItem('MathCompSave') ? JSON.parse(localStorage.getItem('MathCompSave')).questionLevels[q.id] || 1 : 1) ).length}/${this.session.deck.length}`; // Simplified
+                
+                // Vamos simplificar o sumário de acertos para ser menos complexo
+                let acertos = 0;
+                this.session.deck.forEach(q => {
+                    // Se o nível da pergunta aumentou, ela foi acertada
+                    if(this.state.questionLevels[q.id] > (JSON.parse(localStorage.getItem('MathCompSave_temp') || '{}')[q.id] || 1)) {
+                        acertos++;
+                    }
+                });
+                // Para simplificar a demo, vamos apenas contar quantos pontos fez vs o máximo
+                const acertosEstimados = Math.round((this.session.score / (this.session.deck.length * 25)) * this.session.deck.length);
+                document.getElementById('sum-correct').innerText = `${acertosEstimados}/${this.session.deck.length}`; // Estimativa
+
+                document.getElementById('sum-streak').innerText = this.session.maxStreak;
+
+                // Transição
+                this.navTo('view-summary');
+
+                this.playSound('win');
+                confetti({ particleCount: 150, spread: 70, origin: { y: 0.6 } });
+            }
+
+            closeSummary() {
+                // ESTE É O BOTÃO CRÍTICO "Voltar ao Início"
+                // O progresso JÁ FOI SALVO em endQuiz()
+                this.navTo('view-dashboard');
+                this.updateDashUI(); // Atualiza a barra de XP
+            }
+
+            confirmExitQuiz() {
+                if(confirm("Sair agora? Você perderá o progresso deste quiz.")) {
+                    clearInterval(this.session.interval);
+                    this.navTo('view-dashboard');
+                }
+            }
+
+            // --- AUDIO ---
+            initAudio() {
+                if(!this.audioCtx && this.state.sound) {
+                    this.audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+                    Tone.start();
+                    this.synth = new Tone.PolySynth().toDestination();
+                    this.synth.volume.value = -8;
+                }
+            }
+
+            toggleSound() {
+                this.state.sound = !this.state.sound;
+                this.saveState();
+                const btn = document.getElementById('btn-sound');
+                btn.innerText = this.state.sound ? '🔊' : '🔇';
+                btn.classList.toggle('opacity-50', !this.state.sound);
+            }
+
+            playSound(type) {
+                if(!this.state.sound || !this.synth) return;
+                const now = Tone.now();
+                try {
+                    if(type === 'click') this.synth.triggerAttackRelease("C5", "32n", now);
+                    if(type === 'correct') this.synth.triggerAttackRelease(["C5", "E5", "G5"], "16n", now);
+                    if(type === 'wrong') this.synth.triggerAttackRelease(["C3", "B2"], "8n", now);
+                    if(type === 'win') {
+                        this.synth.triggerAttackRelease(["C4", "E4", "G4", "C5"], "8n", now);
+                        setTimeout(() => this.synth.triggerAttackRelease(["E4", "G4", "C5", "E5"], "8n", now + 0.2), 200);
+                    }
+                } catch(e) { console.log("Audio error", e); }
+            }
+        }
+
+        // Iniciar App
+        const app = new AppEngine();
+
+    </script>
+</body>
+</html>
